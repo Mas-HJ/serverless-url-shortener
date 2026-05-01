@@ -1,0 +1,27 @@
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# SAM
+.aws-sam/
+samconfig.toml
+
+# Logs
+*.log
+
+# Env
+**/.env
+.env.*
+!**/.env.example
+
+# Builds
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store

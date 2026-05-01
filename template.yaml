@@ -1,0 +1,178 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless URL Shortener (API Gateway + Lambda + DynamoDB)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Deployment stage. Used to namespace the DynamoDB table so dev/prod do not collide.
+
+  ApiRateLimit:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    Description: Steady-state requests/sec across the API (stage-level throttle).
+
+  ApiBurstLimit:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Burst requests across the API (stage-level throttle).
+
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+    Description: CloudWatch log retention for Lambda and API Gateway access logs.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 5
+    MemorySize: 256
+
+Resources:
+  UrlTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "UrlTable-${Stage}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shortCode
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shortCode
+          KeyType: HASH
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/apigateway/url-shortener-${Stage}-access"
+      RetentionInDays: !Ref LogRetentionDays
+
+  RestApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Stage
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: !Ref ApiRateLimit
+          ThrottlingBurstLimit: !Ref ApiBurstLimit
+          MetricsEnabled: true
+          LoggingLevel: ERROR
+          DataTraceEnabled: false  # never log request/response bodies (PII safety)
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        # Structured JSON. Note: longUrl from POST body is NOT in this format.
+        # Only metadata (request ID, IP, method, path, status, latency) is logged.
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","httpMethod":"$context.httpMethod","resourcePath":"$context.resourcePath","status":"$context.status","responseLength":"$context.responseLength","requestTime":"$context.requestTime","integrationLatency":"$context.integrationLatency"}'
+
+  CreateShortUrlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/url-shortener-${Stage}-create-short-url"
+      RetentionInDays: !Ref LogRetentionDays
+
+  CreateShortUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "url-shortener-${Stage}-create-short-url"
+      CodeUri: backend/dist
+      Handler: handlers/createShortUrl.handler
+      LoggingConfig:
+        LogGroup: !Ref CreateShortUrlLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref UrlTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt UrlTable.Arn
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApi
+            Path: /shorten
+            Method: POST
+
+  RedirectLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/url-shortener-${Stage}-redirect"
+      RetentionInDays: !Ref LogRetentionDays
+
+  RedirectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "url-shortener-${Stage}-redirect"
+      CodeUri: backend/dist
+      Handler: handlers/redirect.handler
+      LoggingConfig:
+        LogGroup: !Ref RedirectLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref UrlTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt UrlTable.Arn
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApi
+            Path: /u/{code}
+            Method: GET
+
+  GetStatsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/url-shortener-${Stage}-get-stats"
+      RetentionInDays: !Ref LogRetentionDays
+
+  GetStatsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "url-shortener-${Stage}-get-stats"
+      CodeUri: backend/dist
+      Handler: handlers/getStats.handler
+      LoggingConfig:
+        LogGroup: !Ref GetStatsLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref UrlTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt UrlTable.Arn
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApi
+            Path: /stats/{code}
+            Method: GET
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for the API Gateway endpoint
+    Value: !Sub "https://${RestApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}"
+  TableName:
+    Description: DynamoDB table backing the URL store
+    Value: !Ref UrlTable
+  AccessLogGroup:
+    Description: CloudWatch log group capturing API Gateway access logs (metadata only)
+    Value: !Ref ApiAccessLogGroup

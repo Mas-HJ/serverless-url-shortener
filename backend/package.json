@@ -1,0 +1,21 @@
+{
+  "name": "serverless-url-shortener-backend",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "license": "MIT",
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc",
+    "lint": "echo \"add eslint if you like\"",
+    "test": "echo \"add tests here\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.624.0",
+    "@aws-sdk/lib-dynamodb": "^3.624.0",
+    "@types/node": "^24.10.2"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.138",
+    "typescript": "^5.6.3"
+  }
+}

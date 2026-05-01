@@ -1,0 +1,30 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: |
+  One-time per-account / per-region bootstrap. Creates the IAM role and
+  AWS::ApiGateway::Account settings that allow API Gateway to write to
+  CloudWatch Logs. Required before any API stack with logging enabled
+  can deploy successfully in this region.
+
+Resources:
+  ApiGatewayCloudWatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs
+
+  ApiGatewayAccountSettings:
+    Type: AWS::ApiGateway::Account
+    Properties:
+      CloudWatchRoleArn: !GetAtt ApiGatewayCloudWatchRole.Arn
+
+Outputs:
+  CloudWatchRoleArn:
+    Description: Role ARN used by API Gateway to write to CloudWatch Logs in this region.
+    Value: !GetAtt ApiGatewayCloudWatchRole.Arn
