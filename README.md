@@ -19,13 +19,13 @@ flowchart LR
     AGW --> CSU[Lambda: createShortUrl]
     AGW --> RDR[Lambda: redirect]
     AGW --> STS[Lambda: getStats]
-    CSU --> DDB[(DynamoDB: UrlTable-:stage)]
+    CSU --> DDB[("DynamoDB: UrlTable-:stage")]
     RDR --> DDB
     STS --> DDB
-    AGW -.access logs.-> ACCESS[/aws/apigateway/...-access/]
-    CSU & RDR & STS -.execution logs.-> LL[/aws/lambda/...]
-    AGW -.- TH[Stage throttle: rate + burst]
-    BUD[Budgets: $/mo email alerts] -. account-wide .- AGW
+    AGW -.access logs.-> ACCESS["/aws/apigateway/...-access"]
+    CSU & RDR & STS -.execution logs.-> LL["/aws/lambda/..."]
+    AGW -.- TH["Stage throttle: rate + burst"]
+    BUD["Budgets: monthly email alerts"] -. account-wide .- AGW
 ```
 
 Endpoints:
